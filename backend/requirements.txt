@@ -1,10 +1,21 @@
 fastapi
 uvicorn[standard]
+pydantic-settings
+python-dotenv
 pandas
 numpy
+scipy
 scikit-learn
-xgboost
-python-dotenv
-pydantic-settings
+joblib
+sentence-transformers
 httpx
-pytest
+
+# Phase 2-3: persistence, retrieval, migrations
+sqlalchemy>=2
+alembic
+psycopg[binary]
+
+# Phase 4: production
+slowapi
+structlog
+prometheus-fastapi-instrumentator

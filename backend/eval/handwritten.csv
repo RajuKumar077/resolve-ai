@@ -1,0 +1,139 @@
+text,intent
+I want to cancel the order I placed yesterday,cancel_order
+pls cancel my order i ordered the wrong size,cancel_order
+Can you stop my purchase before it ships?,cancel_order
+I changed my mind and don't want the item anymore. cancel it,cancel_order
+I need to add another item to my existing order,change_order
+Can I swap the colour on the order I just made?,change_order
+how do i change the quantity in my order,change_order
+I want to modify my order before it's dispatched,change_order
+I moved last week so please update the delivery address on my order,change_shipping_address
+the shipping address on my order is wrong can you fix it,change_shipping_address
+Can I send this order to my office instead of home?,change_shipping_address
+need to change where my package is going,change_shipping_address
+Will I be charged anything if I cancel?,check_cancellation_fee
+is there a penalty for cancelling my order,check_cancellation_fee
+How much does it cost to cancel a purchase?,check_cancellation_fee
+do you charge a cancellation fee,check_cancellation_fee
+I want to look at the invoice for my last purchase,check_invoice
+where can i see my invoices,check_invoice
+Can I check the bill from my March order?,check_invoice
+show me my previous invoices please,check_invoice
+What payment options do you accept?,check_payment_methods
+can i pay with paypal,check_payment_methods
+Do you take Apple Pay or only cards?,check_payment_methods
+which payment methods are available,check_payment_methods
+What is your refund policy?,check_refund_policy
+how many days do i have to return something for a refund,check_refund_policy
+Are refunds possible on sale items?,check_refund_policy
+explain your money back policy,check_refund_policy
+I am really unhappy with the service I received,complaint
+This is the third time my order is late and I want to file a complaint,complaint
+your support has been terrible and i want to complain,complaint
+I'd like to make a formal complaint about a rude agent,complaint
+How do I get in touch with customer service?,contact_customer_service
+what are your customer support hours,contact_customer_service
+Is there a phone number for customer support?,contact_customer_service
+how can i reach your support team,contact_customer_service
+I want to talk to a real person,contact_human_agent
+can i speak to a human agent please,contact_human_agent
+Stop sending me bot answers and connect me to someone,contact_human_agent
+transfer me to a live agent,contact_human_agent
+I'd like to open a new account,create_account
+how do i sign up,create_account
+Can you help me register an account?,create_account
+want to create a profile on your site,create_account
+Please delete my account permanently,delete_account
+how do i close my account,delete_account
+I want all my data and my account removed,delete_account
+remove my profile i don't use it anymore,delete_account
+What shipping options do you have?,delivery_options
+do you offer express delivery,delivery_options
+Can I pick up my order in store instead of having it delivered?,delivery_options
+what delivery methods are available in my area,delivery_options
+How long will delivery take?,delivery_period
+when will my order arrive if i order today,delivery_period
+What's the usual delivery time to Canada?,delivery_period
+how many days for shipping,delivery_period
+I need to update the phone number on my account,edit_account
+how do i change my email address on my profile,edit_account
+Can I edit my account details?,edit_account
+want to update my personal info,edit_account
+Can you send me a copy of my invoice?,get_invoice
+i need an invoice for my company expenses,get_invoice
+Please email me the invoice for order 4521,get_invoice
+download invoice,get_invoice
+I want my money back,get_refund
+how do i get a refund for a broken item,get_refund
+Please refund my last purchase,get_refund
+I returned the item and want a refund,get_refund
+I want to subscribe to your newsletter,newsletter_subscription
+how do i unsubscribe from your emails,newsletter_subscription
+Can I sign up for product updates by email?,newsletter_subscription
+stop sending me the newsletter,newsletter_subscription
+My payment keeps getting declined,payment_issue
+I was charged twice for the same order,payment_issue
+there's a problem with my payment it didn't go through,payment_issue
+Why did my card payment fail?,payment_issue
+I want to buy two of these,place_order
+how do i place an order,place_order
+Can you help me order a laptop?,place_order
+i'd like to make a purchase,place_order
+I forgot my password,recover_password
+can't log in need to reset my password,recover_password
+How do I recover my account password?,recover_password
+password reset link isn't working,recover_password
+I can't finish signing up the form keeps failing,registration_problems
+getting an error when i try to register,registration_problems
+The registration page won't accept my email,registration_problems
+problem creating my account,registration_problems
+I want to leave a review for a product,review
+how can i give feedback about my experience,review
+Where do I rate the item I bought?,review
+want to write a review,review
+I need to set up a shipping address for future orders,set_up_shipping_address
+how do i add a new delivery address to my account,set_up_shipping_address
+Can I save a second shipping address?,set_up_shipping_address
+add an address to my profile,set_up_shipping_address
+I want to switch to my other account,switch_account
+how do i change to a different user account,switch_account
+Can I move between my personal and business accounts?,switch_account
+switch account,switch_account
+Where is my order?,track_order
+i still haven't received my package can you check where it is,track_order
+Can you give me the tracking status for my order?,track_order
+track my order,track_order
+Has my refund been processed yet?,track_refund
+when will i get my refund,track_refund
+I'm still waiting on my refund. what's the status?,track_refund
+check the status of my refund,track_refund
+What is the mortgage interest rate on my home loan?,out_of_scope
+How do I activate my new debit card?,out_of_scope
+Why was a foreign transaction fee added to my statement?,out_of_scope
+What's the exchange rate for euros today?,out_of_scope
+I need to report my credit card as stolen,out_of_scope
+Can I increase my overdraft limit?,out_of_scope
+How do I top up my prepaid card with cash?,out_of_scope
+What's the weather going to be like tomorrow?,out_of_scope
+Can you recommend a good restaurant nearby?,out_of_scope
+Who won the football match last night?,out_of_scope
+Write me a poem about the ocean,out_of_scope
+What is the capital of Australia?,out_of_scope
+How do I fix a leaking kitchen tap?,out_of_scope
+Translate good morning into Spanish,out_of_scope
+What time is it in Tokyo right now?,out_of_scope
+Tell me a joke,out_of_scope
+How many calories are in a banana?,out_of_scope
+What are the symptoms of the flu?,out_of_scope
+Can you help me with my maths homework?,out_of_scope
+How do I install Python on Windows?,out_of_scope
+Book me a flight to London next Friday,out_of_scope
+What movies are playing this weekend?,out_of_scope
+How do I file my income tax return?,out_of_scope
+Is it safe to invest in cryptocurrency?,out_of_scope
+How do I renew my passport?,out_of_scope
+What's a good name for a puppy?,out_of_scope
+Explain how photosynthesis works,out_of_scope
+How do I change a flat tyre?,out_of_scope
+asdfgh qwerty,out_of_scope
+hello,out_of_scope

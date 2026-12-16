@@ -4,7 +4,6 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-
 from scipy.sparse import csr_matrix, hstack
 from sentence_transformers import SentenceTransformer
 
@@ -56,9 +55,8 @@ print(f"Model: {metadata.get('model_name', 'Hybrid classifier')}")
 
 print("\nLoading sentence transformer...")
 
-embedding_model = SentenceTransformer(
-    "sentence-transformers/all-MiniLM-L6-v2"
-)
+# Use the same embedding model the classifier was trained with.
+embedding_model = SentenceTransformer(metadata["embedding_model"])
 
 
 # --------------------------------------------------

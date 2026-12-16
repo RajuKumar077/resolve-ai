@@ -1,0 +1,9 @@
+-r requirements.txt
+pytest
+ruff
+
+# Optional integrations (install when enabling them)
+# mlflow                                        # RESOLVEAI_MLFLOW_TRACKING_URI
+# opentelemetry-sdk                             # RESOLVEAI_OTEL_ENDPOINT
+# opentelemetry-exporter-otlp-proto-http
+# opentelemetry-instrumentation-fastapi

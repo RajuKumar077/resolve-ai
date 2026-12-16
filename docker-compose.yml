@@ -1,0 +1,94 @@
+# ResolveAI full stack.
+#
+#   cp .env.example .env            # replace every __REPLACE value
+#   docker compose up -d --build    # api, web, postgres(pgvector), ollama
+#   docker compose --profile observability up -d   # + prometheus, grafana
+#   docker compose --profile mlops up -d           # + mlflow
+#
+# Before first start, train the model on the host so backend/app/models/saved/ exists
+# (see README "Quick start"), then pull an LLM:  docker compose exec ollama ollama pull llama3.1:8b
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: resolveai
+      POSTGRES_USER: resolveai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resolveai -d resolveai"]
+      interval: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  api:
+    build:
+      context: ./backend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    env_file: .env
+    environment:
+      RESOLVEAI_DATABASE_URL: postgresql+psycopg://resolveai:${POSTGRES_PASSWORD}@postgres:5432/resolveai
+      RESOLVEAI_LLM_BASE_URL: ${RESOLVEAI_LLM_BASE_URL:-http://ollama:11434}
+      RESOLVEAI_DATA_DIR: /data
+      RESOLVEAI_CORS_ORIGINS: http://localhost:8080
+    volumes:
+      - ./backend/app/models/saved:/app/app/models/saved
+      - ./data:/data:ro
+      - hfcache:/app/.cache
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["observability"]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3000:3000"
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    profiles: ["mlops"]
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
+    volumes:
+      - mlflow:/mlflow
+    ports:
+      - "5000:5000"
+
+volumes:
+  pgdata:
+  ollama:
+  hfcache:
+  mlflow:

@@ -1,152 +1,372 @@
 # ResolveAI
 
-ResolveAI is an AI customer support intelligence project. Its current working slice classifies support messages into intents and uses prediction confidence to decide whether the result can be accepted automatically or should be reviewed by a person.
+**An AI copilot for customer support agents.** ResolveAI classifies each support message into an intent, says clearly when it is unsure or the topic is not covered, drafts a reply grounded in approved answers with citations, and learns from every agent correction.
 
-The longer-term goal is a support-facing platform for understanding customer conversations and assisting support teams. The current repository is an early engineering prototype: the model and prediction API exist, while the frontend is still a static mockup and integrations such as persistence, retrieval, and LLM-assisted workflows are future work.
+> **Status at a glance (read this first)**
+>
+> | | |
+> |---|---|
+> | Code written | Phases 0–4 (all planned phases) |
+> | Verified on real data | The promoted MPNet model with confidence-adjusted OOD scoring met all four current Bitext/Banking77 evaluation targets. See `docs/MODEL_CARD.md`; independent customer data is still needed. |
+> | Verified with stubs | 73 backend tests pass, 0 skipped. Frontend type-checks, builds, and lints. |
+> | Never run | Postgres/pgvector, Docker images, docker compose, CI workflow, MLflow, OpenTelemetry, retraining loop |
+> | Next action | Human-review draft quality and tune retrieval; finish review-action browser tests and production integrations. See [What's left](#whats-left). |
+>
+> No paid API or token is required. The default LLM is a local Ollama model. API-key fields exist as `__REPLACE...` placeholders for optional hosted LLMs and for production auth.
 
-## Current status
+---
 
-### Implemented
+## Contents
 
-- Dataset inspection, cleaning, validation, and preparation scripts for Bitext customer support data and Banking77.
-- Classification experiments using character TF-IDF features and sentence embeddings, with a saved hybrid classifier.
-- Evaluation outputs, including error analysis, confidence analysis, and selective-classification reports.
-- A FastAPI backend with a prediction request/response schema, intent service, confidence threshold decision engine, and `POST /api/v1/predict` endpoint.
-- A React 19, TypeScript, and Vite frontend scaffold with an initial static dashboard screen.
+1. [How it works](#how-it-works)
+2. [Status by phase](#status-by-phase)
+3. [What's left](#whats-left)
+4. [Quick start](#quick-start)
+5. [Configuration and API keys](#configuration-and-api-keys)
+6. [API reference](#api-reference)
+7. [Repository map](#repository-map)
+8. [Commands](#commands)
+9. [Testing](#testing)
+10. [Known issues and assumptions](#known-issues-and-assumptions)
+11. [Branches and history](#branches-and-history)
 
-### In progress / not yet integrated
+---
 
-- Backend import resolution is explicit: set `PYTHONPATH=backend` (commands below) so the backend package is selected. The unused top-level `app/` folder contains no Python source files now.
-- Automated API tests are present and should be run from a documented environment after import behavior is settled.
-- The frontend does not yet call the prediction API; its displayed dashboard metrics are sample UI content.
-- PostgreSQL, support ticket ingestion, authentication, LLM integrations, RAG, agent workflows, monitoring, and deployment are not implemented yet.
+## How it works
 
-## Prediction flow
-
-```text
-Customer message
-       |
-       v
-FastAPI request validation
-       |
-       v
-Intent service: TF-IDF + sentence embedding features
-       |
-       v
-Hybrid classifier: intent and ranked probabilities
-       |
-       v
-Decision engine: confidence threshold
-       |
-       v
-Prediction response: accepted or needs_review
+```mermaid
+flowchart LR
+    M[Customer message] --> R[PII redaction]
+    R --> C[Intent classifier<br/>char TF-IDF + MiniLM → logistic regression<br/>temperature-calibrated]
+    C --> O{Similar to any<br/>known intent?}
+    O -->|No| OOS[out_of_scope]
+    O -->|Yes| A{Confidence ≥<br/>acceptance threshold?}
+    A -->|Yes| ACC[accepted]
+    A -->|No| REV[needs_review]
+    ACC --> K[Retrieve approved answers<br/>memory or pgvector]
+    REV --> K
+    K --> L[LLM drafts reply with citations<br/>Ollama or OpenAI-compatible]
+    L --> G[Guardrails<br/>citations checked, refuse if unsupported]
+    G --> DB[(Tickets, predictions,<br/>feedback, audit)]
+    DB --> Q[Review queue<br/>least confident first]
+    Q --> FB[Agent corrects intent,<br/>approves/edits/rejects draft]
+    FB --> T[retrain.py<br/>promote only if eval gate passes]
+    T --> C
 ```
 
-The threshold is currently configured in `backend/app/services/decision_engine.py` (default `0.70`). It is a prototype operating point and should be selected using evaluation data and the intended cost of incorrect automatic decisions before production use.
+**Design rules (keep these when changing code):**
 
-## Repository layout
+- The classifier assigns intents. The LLM only drafts replies; it never classifies.
+- Thresholds are derived from validation data at training time and stored in model metadata, never hardcoded.
+- Message text is redacted before it reaches the LLM or the database, and is never logged.
+- External services (LLM, vector store, MLflow, tracing) sit behind thin interfaces and are optional. The app must start and classify without any of them.
+- Every new feature gets stub-based unit tests that run without a trained model, network, or database server.
+
+**Success targets** (from `docs/VISION.md`, enforced by `evaluate.py`):
+
+| Metric | Target |
+|---|---|
+| Share of accepted predictions that are correct | ≥ 97% |
+| Banking77 messages rejected as out of scope | ≥ 90% |
+| In-scope messages wrongly rejected | ≤ 5% |
+| Prediction latency, 95th percentile (CPU) | < 200 ms |
+
+---
+
+## Status by phase
+
+Legend: ✅ verified · 🧪 unit-tested with stubs only · 📝 written, not executed · ⬜ not started
+
+| Phase | Scope | Status | What has actually been checked |
+|---|---|---|---|
+| **0 · Foundation** | Reproducible training, dataset download, config, startup model loading, pytest | 🧪 / 📝 | Raw Bitext and Banking77 files passed schema checks; real-data preprocessing, training, evaluation, and startup with the promoted model ran. Dataset downloader was not rerun because raw files were already present. |
+| **1 · Trust** | Temperature calibration, out-of-scope detector, data-driven thresholds, 3-way decision, `evaluate.py`, model card, hand-written eval set | ✅ | The promoted MPNet model with confidence-adjusted OOD scoring met all four evaluation targets on Bitext/Banking77 test splits. Hand-written intent labels match model classes. The test splits were used during experimentation; independent customer data is still needed. See `docs/MODEL_CARD.md`. |
+| **2 · Copilot** | LLM clients (Ollama, OpenAI-compatible), retrieval (in-memory, pgvector), prompt + citation guardrails, PII redaction, `/assist`, `/assist/stream` | 🧪 / 📝 | Copilot flow and guardrail branches tested with stubs. A local Ollama `llama3.2:3b` request through `/assist` returned `drafted` with one citation. Draft quality still needs human review. **No pgvector query has run.** |
+| **3 · Learning loop** | SQLAlchemy models, Alembic migration, review queue, feedback, insights, `retrain.py` with promotion gate, MLflow hook, model hot-reload | 🧪 / 📝 | assist → queue → feedback → insights tested end to end on SQLite. Migration upgrade/downgrade verified on SQLite. **`retrain.py` never executed. Postgres never used.** |
+| **4 · Production** | API-key auth, rate limiting, structlog, Prometheus metrics, OpenTelemetry, PSI drift, Dockerfiles, docker compose, GitHub Actions CI | 🧪 / 📝 | Auth tested. YAML files parse. **No Docker image built, compose never started, CI never run, drift never run on real traffic.** |
+| **Frontend** | Analyzer with draft panel and citations, review queue page, insights charts, API-key header | 🧪 | `tsc`, `vite build`, and `eslint` pass. The analyzer streamed a live Ollama draft token by token; review queue and insights loaded from the live API. Approve/edit/reject actions still need browser testing. |
+| **5 · Agent (optional)** | LangGraph agent with tools and human approval | ⬜ | Not started by design. Only after Phase 3 shows the model is trustworthy. |
+
+---
+
+## What's left
+
+Work top to bottom. Each item lists how to know it is done.
+
+### P0 — Blocking (nothing is proven until these pass)
+
+- [x] **Train on real data.** Bitext/Banking77 training and evaluation completed; all four targets are met in `docs/MODEL_CARD.md`.
+  `python -m app.download_datasets && python -m app.prepare_datasets && python -m app.experiments.classification.train_hybrid && python -m app.experiments.evaluate`
+- [x] **Verify hand-written intent labels.** `evaluate` reported no unknown labels for the trained candidates.
+- [x] **Full test suite with model present.** `pytest` passed: 73 passed, 0 skipped, using the promoted model.
+- [x] **Investigate target misses.** Initial centroid-only candidates missed targets. A confidence-adjusted OOD score was calibrated on validation data without weakening targets; the final evaluation met all four metrics. The previous model is retained under the ignored model archive.
+
+### P1 — Make the copilot real
+
+- [x] **Run with Ollama.** Local `llama3.2:3b` returned `draft_status: drafted` with a citation for a clear in-scope message through `/api/v1/assist`.
+- [ ] **Tune retrieval.** `RESOLVEAI_MIN_RETRIEVAL_SCORE` (default 0.35) and the prompt in `app/llm/prompts.py` are untuned guesses. **Done when** drafts for the hand-written set are judged acceptable by a human on a sample of ~30.
+- [ ] **Draft quality evaluation (not built).** Add `app/experiments/evaluate_drafts.py`: for a sample of messages, score faithfulness (every claim supported by a cited source) and relevance with an LLM-as-judge, write results into `eval_report.json`. **Done when** the model card shows draft metrics.
+- [x] **Frontend streaming.** The UI consumes `POST /api/v1/assist/stream` (SSE: `prediction`, `token`…, `done`). A live browser run showed the Ollama draft appearing token by token and completed with a cited reply.
+- [ ] **Smoke-test the UI in a browser** against the live backend: analyzer, review queue (approve / edit / reject), insights charts. Analyzer streaming and page loading are verified; review actions are not.
+
+### P2 — Persistence and learning loop on real infrastructure
+
+- [ ] **Postgres + pgvector.** `docker compose up -d postgres`, set `RESOLVEAI_DATABASE_URL` and `RESOLVEAI_VECTOR_STORE=pgvector`, `alembic upgrade head`, `python -m app.rag.index_knowledge`. **Done when** `/assist` returns sources from pgvector.
+- [ ] **Run `retrain.py` once.** Generate some feedback through the review queue, then `python -m app.experiments.retrain --dry-run`. **Done when** a candidate is trained, evaluated, and a promotion decision is logged.
+- [ ] **MLflow.** `docker compose --profile mlops up -d`, set `RESOLVEAI_MLFLOW_TRACKING_URI`, `pip install mlflow`, rerun `retrain`. **Done when** the run appears in the MLflow UI.
+- [ ] **Model registry stages.** `model_versions` is written by `retrain.py` but nothing reads it yet. Add `GET /api/v1/admin/models` and show the active version in the UI.
+
+### P3 — Production readiness
+
+- [ ] **Build images.** `docker build ./backend` and `docker build ./frontend`. The backend image installs CPU-only PyTorch via the PyTorch index; behind a corporate proxy set `PIP_INDEX_URL` / `NPM_REGISTRY` build args.
+- [ ] **Bring up the stack.** `cp .env.example .env`, replace placeholders, `docker compose up -d --build`. **Done when** `http://localhost:8080` works and `/health` reports `healthy`.
+- [ ] **CI.** Push to GitHub and confirm `.github/workflows/ci.yml` passes. The `model-eval-gate` job needs network access to Hugging Face.
+- [ ] **Observability.** `docker compose --profile observability up -d`. Prometheus scrapes `/metrics`; **no Grafana dashboard JSON exists yet** — create one for decision mix, confidence histogram, draft status, latency.
+- [ ] **Drift.** `python -m app.monitoring.drift --days 7` after real traffic exists. Schedule it (cron/CI) and alert on exit code 2.
+- [ ] **Security hardening.** Set real `RESOLVEAI_API_KEYS` (auth is disabled when empty). Consider replacing regex PII redaction (`app/security/pii.py`) with Microsoft Presidio. `/api/v1/admin/reload-model` uses the same API key as everything else; split admin keys if needed.
+- [ ] **Rate limiting across workers.** slowapi uses in-memory storage, so limits are per process. Use Redis storage for multi-worker or multi-instance deployments.
+
+### P4 — Optional
+
+- [ ] Phase 5 agent (LangGraph) with mock tools (`lookup_order`, `refund_status`) and human approval before any action.
+- [ ] Hybrid retrieval (full-text + vector with reciprocal rank fusion) and a cross-encoder re-ranker.
+- [ ] Conformal prediction sets for the review queue.
+
+---
+
+## Quick start
+
+**Prerequisites:** macOS or Linux, Python 3.11, Node 20+, internet access once (≈ 110 MB of datasets and model downloads). Docker and Ollama are optional.
+
+### 1. Backend
+
+```bash
+cd backend
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env                 # optional; defaults work for local development
+```
+
+> Corporate network? Use your internal mirror: `pip install -r requirements-dev.txt --index-url <mirror>`.
+
+### 2. Train and evaluate (required once)
+
+```bash
+python -m app.download_datasets                          # data/raw/ + caches MiniLM
+python -m app.prepare_datasets                           # data/processed/
+python -m app.experiments.classification.train_hybrid    # app/models/saved/
+python -m app.experiments.evaluate                       # eval_report.json + docs/MODEL_CARD.md
+pytest
+```
+
+### 3. Run
+
+```bash
+uvicorn app.main:app --reload          # http://127.0.0.1:8000/docs
+```
+
+```bash
+cd frontend && npm install && npm run dev    # http://localhost:5173 (proxies /api to :8000)
+```
+
+Without an LLM the app still classifies; drafts show `llm_disabled` or `llm_error`. To enable drafts locally:
+
+```bash
+brew install ollama && ollama serve &      # or download from https://ollama.com
+ollama pull llama3.1:8b
+```
+
+### 4. Full stack with Docker (optional)
+
+```bash
+cp .env.example .env                   # replace every __REPLACE value
+docker compose up -d --build
+docker compose exec ollama ollama pull llama3.1:8b
+docker compose exec api python -m app.rag.index_knowledge
+# Web: http://localhost:8080   API: http://localhost:8000/docs
+```
+
+---
+
+## Configuration and API keys
+
+All backend settings are `RESOLVEAI_*` environment variables, defined in `backend/app/core/config.py` and documented in `backend/.env.example`. **Any value starting with `__REPLACE` is treated as unset**, so the templates are safe to copy as-is.
+
+### Placeholders you may need to replace
+
+| Placeholder | File | Needed when | How to get it |
+|---|---|---|---|
+| `RESOLVEAI_LLM_API_KEY=__REPLACE_WITH_LLM_API_KEY__` | `backend/.env`, root `.env` | Only if `RESOLVEAI_LLM_PROVIDER=openai` | Your OpenAI / Azure OpenAI / internal gateway key. **Not needed for Ollama.** |
+| `RESOLVEAI_API_KEYS=__REPLACE_WITH_API_KEY__` | `backend/.env`, root `.env` | Production (auth is **off** when empty) | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `POSTGRES_PASSWORD=__REPLACE_WITH_DB_PASSWORD__` | root `.env` | docker compose | Any strong password |
+| `GRAFANA_ADMIN_PASSWORD=__REPLACE_WITH_GRAFANA_PASSWORD__` | root `.env` | `--profile observability` | Any strong password |
+| `VITE_API_KEY=__REPLACE_WITH_API_KEY__` | `frontend/.env.local` | Frontend calling an API with auth on | Same value as one of `RESOLVEAI_API_KEYS` |
+
+> The frontend API key is visible to anyone who loads the page. That is acceptable for an internal agent tool behind SSO; for anything public, put the API behind a gateway that injects the key server-side.
+
+### Key settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RESOLVEAI_DECISION_THRESHOLD` | from model metadata (fallback 0.70) | Minimum calibrated confidence to auto-accept |
+| `RESOLVEAI_OOD_THRESHOLD` | from model metadata | Minimum centroid similarity to count as in scope |
+| `RESOLVEAI_LLM_PROVIDER` | `ollama` | `none` \| `ollama` \| `openai` |
+| `RESOLVEAI_LLM_MODEL` | `llama3.1:8b` | Model name for the provider |
+| `RESOLVEAI_LLM_BASE_URL` | `http://localhost:11434` | Ollama URL, or OpenAI-compatible base including `/v1` |
+| `RESOLVEAI_VECTOR_STORE` | `memory` | `memory` \| `pgvector` |
+| `RESOLVEAI_MIN_RETRIEVAL_SCORE` | `0.35` | Below this, no draft is attempted (untuned) |
+| `RESOLVEAI_DATABASE_URL` | `sqlite:///backend/resolveai.db` | Use `postgresql+psycopg://…` in production |
+| `RESOLVEAI_MLFLOW_TRACKING_URI` | empty (off) | Enables MLflow logging in `retrain.py` |
+| `RESOLVEAI_RATE_LIMIT` | `60/minute` | Default per-IP limit (`/assist` is 30/minute) |
+| `RESOLVEAI_LOG_JSON` | `false` | JSON logs for production |
+| `RESOLVEAI_OTEL_ENDPOINT` | empty (off) | OTLP HTTP endpoint for tracing |
+
+---
+
+## API reference
+
+Interactive docs at `/docs` when the server runs. All `/api/v1/*` routes require `X-API-Key` when `RESOLVEAI_API_KEYS` is set.
+
+| Method | Path | Phase | Purpose |
+|---|---|---|---|
+| GET | `/health` | 0 | `healthy` when the model is loaded, `degraded` otherwise |
+| GET | `/metrics` | 4 | Prometheus metrics |
+| GET | `/api/v1/model` | 1 | Model name, thresholds, validation metrics |
+| POST | `/api/v1/predict` | 0–1 | Intent + `accepted` / `needs_review` / `out_of_scope` |
+| POST | `/api/v1/assist` | 2 | Prediction + cited draft reply + sources; saves the ticket unless `"save": false` |
+| POST | `/api/v1/assist/stream` | 2 | Same as `/assist` over SSE: `prediction`, `token`…, `done` |
+| GET | `/api/v1/review-queue` | 3 | Open tickets needing review, smallest confidence margin first |
+| POST | `/api/v1/feedback` | 3 | Agent's corrected intent and draft action (`approved` / `edited` / `rejected`) |
+| GET | `/api/v1/insights?days=7` | 3 | Volume, decision mix, automation rate, agent agreement |
+| POST | `/api/v1/admin/reload-model` | 3 | Reload model artifacts after `retrain` promotes a new version |
+
+**`draft_status` values** returned by `/assist`: `drafted`, `out_of_scope`, `llm_disabled`, `no_relevant_sources`, `insufficient_context`, `uncited_draft` (draft kept but flagged), `llm_error`, `skipped`.
+
+---
+
+## Repository map
 
 ```text
 .
-├── app/                         # Top-level app package; overlaps backend/app and needs clarification/removal
+├── README.md                     ← you are here
+├── AGENTS.md                     ← rules for AI coding agents
+├── docker-compose.yml            api, web, postgres(pgvector), ollama; profiles: observability, mlops
+├── .env.example                  root secrets for compose (placeholders)
+├── .github/workflows/ci.yml      lint, test, migrations, eval gate (main only), frontend, docker build
+├── ops/                          prometheus.yml, grafana datasource
+├── docs/
+│   ├── VISION.md                 product direction, settings, targets
+│   ├── ARCHITECTURE.md           phase-by-phase design
+│   ├── CHECKPOINTS.md            Phase 1 checkpoint log
+│   └── MODEL_CARD.md             generated by evaluate.py (absent until first real run)
+├── data/                         raw/ processed/ synthetic/  (git-ignored contents)
 ├── backend/
-│   ├── app/
-│   │   ├── api/                 # FastAPI routes
-│   │   ├── experiments/         # Training and evaluation analysis scripts
-│   │   ├── models/              # Model code and saved classifier artifacts
-│   │   ├── schemas/             # API request and response models
-│   │   └── services/            # Intent prediction and decision logic
-│   ├── tests/                   # API tests
-│   ├── test_*.py                # Service, schema, and decision-engine checks
-│   ├── requirements.txt
-│   └── README.md
-├── data/
-│   ├── raw/                     # Source datasets (local, ignored by Git)
-│   ├── processed/               # Prepared datasets and evaluation outputs (ignored)
-│   └── synthetic/               # Space for generated data (ignored)
-├── docs/                        # Project documentation
-├── frontend/                    # React, TypeScript, and Vite app
-├── notebooks/                   # Exploratory notebooks
-└── README.md
+│   ├── .env.example              every RESOLVEAI_* setting with placeholders
+│   ├── requirements.txt / requirements-dev.txt / pyproject.toml (ruff)
+│   ├── Dockerfile / alembic.ini / alembic/versions/0001_initial_schema.py
+│   ├── eval/handwritten.csv      138 realistic messages (108 in scope, 30 out of scope)
+│   ├── tests/                    pytest suite; conftest.py has stubs and isolates DB/LLM/auth
+│   └── app/
+│       ├── main.py               app factory: logging, CORS, rate limit, metrics, tracing, routers
+│       ├── core/config.py        all settings
+│       ├── api/                  prediction.py (Phase 0-1), copilot.py (Phase 2-3 + admin)
+│       ├── schemas/              Pydantic request/response models
+│       ├── services/
+│       │   ├── intent_service.py      classifier + calibration + OOD similarity
+│       │   ├── decision_engine.py     3-way routing
+│       │   ├── prediction_service.py  wires the two; resolves thresholds
+│       │   ├── copilot_service.py     redact → classify → retrieve → draft → guardrails
+│       │   └── ticket_service.py      persistence, review queue, feedback, insights
+│       ├── ml/                   calibration.py, ood.py, thresholds.py (targets live here)
+│       ├── llm/                  base.py (protocol), ollama.py, openai_compat.py, factory.py, prompts.py
+│       ├── rag/                  retriever.py (memory), pgvector_store.py, index_knowledge.py
+│       ├── db/                   models.py, session.py
+│       ├── security/             auth.py, rate_limit.py, pii.py
+│       ├── monitoring/           logging.py, metrics.py, tracing.py, drift.py
+│       ├── experiments/
+│       │   ├── classification/train_hybrid.py   training (used by the API)
+│       │   ├── evaluate.py       target checks, report, model card
+│       │   └── retrain.py        feedback retraining with promotion gate
+│       ├── download_datasets.py / prepare_datasets.py
+│       └── models/saved/         trained artifacts (git-ignored)
+└── frontend/
+    ├── Dockerfile / nginx.conf
+    └── src/
+        ├── App.tsx               shell, navigation (#home, #review, #insights), analyzer
+        ├── api.ts                typed API client
+        ├── components/DraftPanel.tsx
+        └── pages/ReviewQueuePage.tsx, InsightsPage.tsx
 ```
 
-Large datasets and model artifacts are local development assets and are excluded from Git. A fresh checkout may need the datasets and trained model files restored or regenerated before model-backed predictions can run.
+---
 
-## Technology
+## Commands
 
-- **Backend:** Python, FastAPI, Pydantic
-- **Intent model:** scikit-learn, TF-IDF, sentence-transformers
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS
-- **Data and evaluation:** pandas, CSV datasets, pytest
+Run from `backend/` with the virtual environment active.
 
-Ollama, Gemini, LangChain/LangGraph, LangSmith, PostgreSQL, and deployment tooling are ideas in the product direction, not current integrations.
+| Task | Command |
+|---|---|
+| Download data + cache embeddings | `python -m app.download_datasets` |
+| Prepare splits | `python -m app.prepare_datasets` |
+| Train | `python -m app.experiments.classification.train_hybrid [--C 10] [--embedding-model …]` |
+| Evaluate | `python -m app.experiments.evaluate [--strict]` |
+| Retrain from feedback | `python -m app.experiments.retrain [--dry-run]` |
+| Index knowledge into pgvector | `python -m app.rag.index_knowledge` |
+| Drift check | `python -m app.monitoring.drift --days 7` |
+| Migrations | `alembic upgrade head` / `alembic revision --autogenerate -m "…"` |
+| Serve | `uvicorn app.main:app --reload` |
+| Lint | `ruff check app tests alembic/env.py` |
+| Test | `pytest` |
 
-## Local development
+Frontend (`frontend/`): `npm run dev`, `npm run build`, `npx eslint src`.
 
-### Backend
+---
 
-The backend dependencies are listed in `backend/requirements.txt`. Backend code lives in `backend/app/`. From the repository root, set `PYTHONPATH=backend` so Python resolves that package explicitly.
+## Testing
 
-In PowerShell:
+- `pytest` runs **without** a trained model, network, LLM, or database server. `tests/conftest.py` sets a temporary SQLite database, disables rate limiting and auth, sets `LLM_PROVIDER=none`, and provides `StubIntentService`.
+- Tests marked `requires_model` skip automatically until `app/models/saved/` exists.
+- Current result: **66 passed, 3 skipped**.
 
-```powershell
-$env:PYTHONPATH = "backend"
-backend\.venv\Scripts\Activate.ps1
-```
+| File | Covers |
+|---|---|
+| `test_decision_engine.py` | 3-way routing, threshold resolution |
+| `test_prediction_schema.py` | Request/response validation |
+| `test_prediction_api.py` | `/predict`, `/model`, `/health`, error handling, 503 without model |
+| `test_prediction_service.py` | Service wiring; real-model checks (skipped until trained) |
+| `test_ml.py` | Calibration, ECE, centroids, threshold selection |
+| `test_evaluate.py` | Report metrics, target gate, model card rendering |
+| `test_copilot.py` | PII, citations, placeholders, retriever, every draft guardrail, SSE events, assist → queue → feedback → insights, auth |
 
-If the virtual environment has not been created, create it inside `backend/` and install dependencies:
+**Not covered by any test:** real LLM HTTP calls (`ollama.py`, `openai_compat.py` request/stream parsing), `pgvector_store.py`, `retrain.py`, `drift.main()`, `index_knowledge.py`, tracing, Docker, compose, CI.
 
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-cd ..
-$env:PYTHONPATH = "backend"
-```
+---
 
-Run the API from the repository root:
+## Known issues and assumptions
 
-```powershell
-uvicorn app.main:app --reload --app-dir backend
-```
+| # | Issue | Impact | Where |
+|---|---|---|---|
+| 1 | Bitext is synthetic and template-generated | Bitext metrics overstate real-world accuracy; trust the hand-written results more | `docs/MODEL_CARD.md` |
+| 2 | Original hybrid training code was lost; `train_hybrid.py` is a reconstruction | Accuracy will differ from the original prototype's reported numbers | `train_hybrid.py` |
+| 3 | Hand-written labels assume Bitext's 27 intent names | Unknown labels are skipped with a warning | `eval/handwritten.csv` |
+| 4 | Out-of-scope detection is centroid cosine similarity | Simple and fast; may need a stronger method (e.g. Mahalanobis, energy score) if the Banking77 target is missed | `app/ml/ood.py` |
+| 5 | Regex PII redaction | Misses names and street addresses | `app/security/pii.py` |
+| 6 | In-memory rate limiting | Per-process only | `app/security/rate_limit.py` |
+| 7 | In-memory retriever embeds up to 200 answers per intent at startup | Adds startup time; use pgvector for larger knowledge bases | `app/rag/retriever.py` |
+| 8 | `retrain.py` re-uses the same validation split each time | Repeated tuning on one split can overfit thresholds; rotate or hold out a fresh split periodically | `app/experiments/retrain.py` |
+| 9 | Frontend bundle > 500 kB (recharts) | Vite warning only; code-split `InsightsPage` with `React.lazy` if it matters | `frontend/src/App.tsx` |
 
-The API root is `/`, health check is `/health`, and interactive API documentation is available at `/docs`. The prediction endpoint is `POST /api/v1/predict` with JSON such as:
+---
 
-```json
-{"message": "I want to cancel my purchase"}
-```
+## Branches and history
 
-Run backend checks from the repository root:
+Work is stacked; each branch builds on the previous one.
 
-```powershell
-pytest --rootdir=backend backend
-```
+| Branch | Contents |
+|---|---|
+| `main` | Original prototype |
+| `phase-0-foundation` | Reproducible training, config, startup loading, pytest |
+| `phase-1-trust` | Calibration, OOD, thresholds, evaluation, model card, docs |
+| `phase-2-4-scaffold` | Copilot, persistence, learning loop, production infrastructure, frontend pages, this README |
 
-Predictions load artifacts from `backend/app/models/saved/` and initialize the configured sentence-transformers model. Both the local model artifacts and any required embedding model files must be available for inference.
-
-### Frontend
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-The frontend is not yet wired to the backend API.
-
-## Near-term roadmap
-
-1. Keep backend startup/imports predictable and package the model artifacts for deployment.
-2. Run and repair the API and service checks; document a repeatable local setup.
-3. Verify model loading, prediction behavior, and confidence routing against evaluation data.
-4. Connect the frontend to the prediction API and replace sample dashboard values with real results.
-5. Define support-data, privacy, and persistence requirements before adding storage or integrations.
-6. Add LLM/RAG or operational workflows only behind clear evaluation, review, and safety boundaries.
-
-## Project principles
-
-- Keep model inference, API handling, and decision logic in separate modules.
-- Treat confidence-based acceptance as a policy that needs measured validation, not as a guarantee of correctness.
-- Keep secrets and local environment configuration out of source control; use `.env` files locally and provide examples without credentials.
-- Build incrementally, with each component's purpose and data flow understood and explainable.
+Merge in order: `phase-0-foundation` → `phase-1-trust` → `phase-2-4-scaffold` → `main`.

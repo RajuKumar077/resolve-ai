@@ -1,0 +1,16 @@
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]  # FastAPI Depends() in defaults is idiomatic
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
+lines-after-imports = 2
+
+[tool.ruff.lint.per-file-ignores]
+"app/experiments/evaluate.py" = ["E501"]   # Markdown table rows in the model card template
+"app/prepare_datasets.py" = ["F841"]       # original data-prep script, kept unchanged

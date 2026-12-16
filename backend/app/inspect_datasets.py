@@ -1,6 +1,8 @@
 
 from pathlib import Path
+
 import pandas as pd
+
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT / "data" / "raw"
@@ -45,7 +47,7 @@ def inspect_dataset(filename):
         unique_count = df[column].nunique()
 
         if 1 < unique_count <= 100:
-            print(f"\n{column} ({unique_count} unique values):") 
+            print(f"\n{column} ({unique_count} unique values):")
             print(df[column].value_counts().head(10))
 
     print("\nSample records:")

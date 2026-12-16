@@ -43,3 +43,9 @@ artifacts/
 *.safetensors
 *.onnx
 *.gguf
+
+# Local runtime state
+backend/*.db
+backend/app/models/candidates/
+backend/app/models/archive/
+mlruns/
