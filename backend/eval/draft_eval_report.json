@@ -1,0 +1,22 @@
+{
+  "evaluation_type": "local_llm_judge_assistance_only",
+  "human_review_complete": false,
+  "judge_model": "qwen3:8b",
+  "input": "eval\\draft_review_sample.csv",
+  "evaluated_at_utc": "2026-12-27T17:57:33+00:00",
+  "cases_total": 30,
+  "cases_with_draft": 20,
+  "cases_scored": 20,
+  "cases_unscored": 0,
+  "mean_relevance_1_to_5": 4.85,
+  "mean_groundedness_1_to_5": 4.5,
+  "citation_support_counts": {
+    "missing": 15,
+    "not_applicable": 10,
+    "supported": 5
+  },
+  "cases_passing_assistive_gate": 5,
+  "assistive_gate": "relevance >= 4, groundedness >= 4, citation_support == supported",
+  "note": "AI-judge estimates are not human approval and must be reviewed before tuning or deployment decisions.",
+  "details": "eval\\draft_review_ai_judged.csv"
+}

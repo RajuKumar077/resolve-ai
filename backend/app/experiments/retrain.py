@@ -49,7 +49,13 @@ def export_training_set(work_dir, settings) -> int:
     target = work_dir / "data" / "processed"
     target.mkdir(parents=True, exist_ok=True)
     base.to_csv(target / "bitext_train.csv", index=False)
-    for name in ("bitext_validation.csv", "bitext_test.csv", "banking77_test.csv", "bitext_knowledge.csv"):
+    for name in (
+        "bitext_validation.csv",
+        "bitext_test.csv",
+        "banking77_validation.csv",
+        "banking77_test.csv",
+        "bitext_knowledge.csv",
+    ):
         if (processed / name).exists():
             shutil.copy(processed / name, target / name)
     return len(corrections)

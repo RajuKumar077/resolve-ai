@@ -8,9 +8,9 @@
 > |---|---|
 > | Code written | Phases 0–4 (all planned phases) |
 > | Verified on real data | The promoted MPNet model with confidence-adjusted OOD scoring met all four current Bitext/Banking77 evaluation targets. See `docs/MODEL_CARD.md`; independent customer data is still needed. |
-> | Verified with stubs | 73 backend tests pass, 0 skipped. Frontend type-checks, builds, and lints. |
-> | Never run | Postgres/pgvector, Docker images, docker compose, CI workflow, MLflow, OpenTelemetry, retraining loop |
-> | Next action | Human-review draft quality and tune retrieval; finish review-action browser tests and production integrations. See [What's left](#whats-left). |
+> | Verified with stubs | 82 backend tests pass, 0 skipped. Frontend type-checks, builds, and lints. |
+> | Not yet run | Full-stack Docker images/compose, CI workflow, OpenTelemetry, non-dry-run model promotion |
+> | Next action | Add an admin model registry endpoint and show the active version in the UI. Human draft ratings remain deferred. See [What's left](#whats-left). |
 >
 > No paid API or token is required. The default LLM is a local Ollama model. API-key fields exist as `__REPLACE...` placeholders for optional hosted LLMs and for production auth.
 
@@ -81,10 +81,10 @@ Legend: ✅ verified · 🧪 unit-tested with stubs only · 📝 written, not ex
 |---|---|---|---|
 | **0 · Foundation** | Reproducible training, dataset download, config, startup model loading, pytest | 🧪 / 📝 | Raw Bitext and Banking77 files passed schema checks; real-data preprocessing, training, evaluation, and startup with the promoted model ran. Dataset downloader was not rerun because raw files were already present. |
 | **1 · Trust** | Temperature calibration, out-of-scope detector, data-driven thresholds, 3-way decision, `evaluate.py`, model card, hand-written eval set | ✅ | The promoted MPNet model with confidence-adjusted OOD scoring met all four evaluation targets on Bitext/Banking77 test splits. Hand-written intent labels match model classes. The test splits were used during experimentation; independent customer data is still needed. See `docs/MODEL_CARD.md`. |
-| **2 · Copilot** | LLM clients (Ollama, OpenAI-compatible), retrieval (in-memory, pgvector), prompt + citation guardrails, PII redaction, `/assist`, `/assist/stream` | 🧪 / 📝 | Copilot flow and guardrail branches tested with stubs. A local Ollama `llama3.2:3b` request through `/assist` returned `drafted` with one citation. Draft quality still needs human review. **No pgvector query has run.** |
-| **3 · Learning loop** | SQLAlchemy models, Alembic migration, review queue, feedback, insights, `retrain.py` with promotion gate, MLflow hook, model hot-reload | 🧪 / 📝 | assist → queue → feedback → insights tested end to end on SQLite. Migration upgrade/downgrade verified on SQLite. **`retrain.py` never executed. Postgres never used.** |
+| **2 · Copilot** | LLM clients (Ollama, OpenAI-compatible), retrieval (in-memory, pgvector), prompt + citation guardrails, PII redaction, `/assist`, `/assist/stream` | 🧪 / 📝 | Copilot flow and guardrail branches tested with stubs. Local Ollama requests returned drafts; a 30-case sample and AI-judge report are available, with human draft review still open. Postgres/pgvector 0.8.5 was started locally, migration `0001` applied, 5,400 answers indexed, and `/assist` returned four sources from the pgvector store. |
+| **3 · Learning loop** | SQLAlchemy models, Alembic migration, review queue, feedback, insights, `retrain.py` with promotion gate, MLflow hook, model hot-reload | 🧪 / 📝 | assist → queue → feedback → insights tested end to end on SQLite. Migration upgrade/downgrade verified on SQLite. A dry-run candidate trained and evaluated with one isolated SQLite feedback correction; it was logged as a candidate and not promoted. Postgres/pgvector was exercised by `/assist`. MLflow 3.19.0 ran locally and recorded a finished dry-run with parameters and evaluation metrics. Non-dry-run promotion and model hot-reload remain unverified. |
 | **4 · Production** | API-key auth, rate limiting, structlog, Prometheus metrics, OpenTelemetry, PSI drift, Dockerfiles, docker compose, GitHub Actions CI | 🧪 / 📝 | Auth tested. YAML files parse. **No Docker image built, compose never started, CI never run, drift never run on real traffic.** |
-| **Frontend** | Analyzer with draft panel and citations, review queue page, insights charts, API-key header | 🧪 | `tsc`, `vite build`, and `eslint` pass. The analyzer streamed a live Ollama draft token by token; review queue and insights loaded from the live API. Approve/edit/reject actions still need browser testing. |
+| **Frontend** | Analyzer with draft panel and citations, review queue page, insights charts, API-key header | ✅ | `tsc`, `vite build`, and `eslint` pass. The analyzer streamed a live Ollama draft token by token; review queue, insights, and approve/edit/reject actions were manually checked by the user against the live backend. |
 | **5 · Agent (optional)** | LangGraph agent with tools and human approval | ⬜ | Not started by design. Only after Phase 3 shows the model is trustworthy. |
 
 ---
@@ -98,22 +98,22 @@ Work top to bottom. Each item lists how to know it is done.
 - [x] **Train on real data.** Bitext/Banking77 training and evaluation completed; all four targets are met in `docs/MODEL_CARD.md`.
   `python -m app.download_datasets && python -m app.prepare_datasets && python -m app.experiments.classification.train_hybrid && python -m app.experiments.evaluate`
 - [x] **Verify hand-written intent labels.** `evaluate` reported no unknown labels for the trained candidates.
-- [x] **Full test suite with model present.** `pytest` passed: 73 passed, 0 skipped, using the promoted model.
+- [x] **Full test suite with model present.** `pytest` passed: 82 passed, 0 skipped, using the promoted model and stubbed draft-evaluation tests.
 - [x] **Investigate target misses.** Initial centroid-only candidates missed targets. A confidence-adjusted OOD score was calibrated on validation data without weakening targets; the final evaluation met all four metrics. The previous model is retained under the ignored model archive.
 
 ### P1 — Make the copilot real
 
 - [x] **Run with Ollama.** Local `llama3.2:3b` returned `draft_status: drafted` with a citation for a clear in-scope message through `/api/v1/assist`.
-- [ ] **Tune retrieval.** `RESOLVEAI_MIN_RETRIEVAL_SCORE` (default 0.35) and the prompt in `app/llm/prompts.py` are untuned guesses. **Done when** drafts for the hand-written set are judged acceptable by a human on a sample of ~30.
-- [ ] **Draft quality evaluation (not built).** Add `app/experiments/evaluate_drafts.py`: for a sample of messages, score faithfulness (every claim supported by a cited source) and relevance with an LLM-as-judge, write results into `eval_report.json`. **Done when** the model card shows draft metrics.
+- [ ] **Tune retrieval.** `RESOLVEAI_MIN_RETRIEVAL_SCORE` (default 0.35) and the prompt in `app/llm/prompts.py` are untuned guesses. A 30-case local Ollama sample is saved in `backend/eval/draft_review_sample.csv`: 5 cited drafts, 15 uncited drafts, 10 out-of-scope routes; 7 of 27 in-scope cases were routed out of scope. Retrieved top-source scores were 0.637–0.909, so the failures are not explained by the current 0.35 floor alone. A prompt wording pilot did not improve citation outcomes (4/6 cited both before and after); that edit was reverted. Human ratings are pending; do not tune the threshold until the sample is reviewed. **Done when** drafts for the hand-written set are judged acceptable by a human on a sample of ~30.
+- [ ] **Draft quality evaluation.** `app/experiments/evaluate_drafts.py` is implemented and ran with local `qwen3:8b` on the 30-case sample. It scored 20 returned drafts: mean relevance 4.85/5, mean groundedness 4.5/5, 5 passed the assistive gate, and 15 were missing citations. Results are in `backend/eval/draft_eval_report.json` and `backend/eval/draft_review_ai_judged.csv`. These are AI-judge estimates, not human ratings. **Done when** reviewed draft metrics are documented in the model card.
 - [x] **Frontend streaming.** The UI consumes `POST /api/v1/assist/stream` (SSE: `prediction`, `token`…, `done`). A live browser run showed the Ollama draft appearing token by token and completed with a cited reply.
-- [ ] **Smoke-test the UI in a browser** against the live backend: analyzer, review queue (approve / edit / reject), insights charts. Analyzer streaming and page loading are verified; review actions are not.
+- [x] **Smoke-test the UI in a browser** against the live backend: the user confirmed analyzer, review queue (approve / edit / reject), and insights charts work.
 
 ### P2 — Persistence and learning loop on real infrastructure
 
-- [ ] **Postgres + pgvector.** `docker compose up -d postgres`, set `RESOLVEAI_DATABASE_URL` and `RESOLVEAI_VECTOR_STORE=pgvector`, `alembic upgrade head`, `python -m app.rag.index_knowledge`. **Done when** `/assist` returns sources from pgvector.
-- [ ] **Run `retrain.py` once.** Generate some feedback through the review queue, then `python -m app.experiments.retrain --dry-run`. **Done when** a candidate is trained, evaluated, and a promotion decision is logged.
-- [ ] **MLflow.** `docker compose --profile mlops up -d`, set `RESOLVEAI_MLFLOW_TRACKING_URI`, `pip install mlflow`, rerun `retrain`. **Done when** the run appears in the MLflow UI.
+- [x] **Postgres + pgvector.** Started the local `pgvector/pgvector:pg16` service, applied Alembic revision `0001`, indexed 5,400 knowledge answers, and verified `/api/v1/assist` returned four `cancel_order` sources from pgvector.
+- [x] **Run `retrain.py` once (dry run).** Used one isolated SQLite feedback correction with the Bitext/Banking77 data, trained and evaluated a candidate, and confirmed the DB recorded stage `candidate` and the log said `Not promoted: dry run`. Fixed the exporter to include `banking77_validation.csv`, which training requires. Candidate artifacts and scratch DB stayed outside production model storage; no live review feedback was used.
+- [x] **MLflow.** Started the Compose MLflow service at `http://127.0.0.1:5000` (localhost-only), installed the optional client with `pip install mlflow`, and ran `retrain.py --dry-run` with `RESOLVEAI_MLFLOW_TRACKING_URI=http://127.0.0.1:5000`. The run finished and its params/metrics were confirmed through the MLflow API. This verification used an isolated temporary SQLite database with zero feedback corrections and did not promote a model. On Windows, set `PYTHONIOENCODING=utf-8` so MLflow can print its run link.
 - [ ] **Model registry stages.** `model_versions` is written by `retrain.py` but nothing reads it yet. Add `GET /api/v1/admin/models` and show the active version in the UI.
 
 ### P3 — Production readiness
@@ -310,6 +310,7 @@ Run from `backend/` with the virtual environment active.
 | Prepare splits | `python -m app.prepare_datasets` |
 | Train | `python -m app.experiments.classification.train_hybrid [--C 10] [--embedding-model …]` |
 | Evaluate | `python -m app.experiments.evaluate [--strict]` |
+| Evaluate draft quality with local Ollama judge | `python -m app.experiments.evaluate_drafts --judge-model qwen3:8b` |
 | Retrain from feedback | `python -m app.experiments.retrain [--dry-run]` |
 | Index knowledge into pgvector | `python -m app.rag.index_knowledge` |
 | Drift check | `python -m app.monitoring.drift --days 7` |
@@ -326,7 +327,7 @@ Frontend (`frontend/`): `npm run dev`, `npm run build`, `npx eslint src`.
 
 - `pytest` runs **without** a trained model, network, LLM, or database server. `tests/conftest.py` sets a temporary SQLite database, disables rate limiting and auth, sets `LLM_PROVIDER=none`, and provides `StubIntentService`.
 - Tests marked `requires_model` skip automatically until `app/models/saved/` exists.
-- Current result: **66 passed, 3 skipped**.
+- Current result: **82 passed, 0 skipped**.
 
 | File | Covers |
 |---|---|
@@ -336,6 +337,7 @@ Frontend (`frontend/`): `npm run dev`, `npm run build`, `npx eslint src`.
 | `test_prediction_service.py` | Service wiring; real-model checks (skipped until trained) |
 | `test_ml.py` | Calibration, ECE, centroids, threshold selection |
 | `test_evaluate.py` | Report metrics, target gate, model card rendering |
+| `test_evaluate_drafts.py` | Draft judge parsing, scoring, and report summary (stubbed) |
 | `test_copilot.py` | PII, citations, placeholders, retriever, every draft guardrail, SSE events, assist → queue → feedback → insights, auth |
 
 **Not covered by any test:** real LLM HTTP calls (`ollama.py`, `openai_compat.py` request/stream parsing), `pgvector_store.py`, `retrain.py`, `drift.main()`, `index_knowledge.py`, tracing, Docker, compose, CI.
