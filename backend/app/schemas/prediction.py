@@ -1,4 +1,5 @@
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -58,3 +59,18 @@ class ModelInfoResponse(BaseModel):
     acceptance_threshold: float
     ood_threshold: float | None = None
     metrics: dict[str, float] = {}
+
+
+class ModelVersionSummary(BaseModel):
+    version: str
+    stage: Literal["candidate", "production", "archived"]
+    metrics: dict[str, float]
+    created_at: datetime
+    active: bool
+
+
+class ModelRegistryResponse(BaseModel):
+    active_version: str
+    active_stage: Literal["production", "loaded"]
+    model_name: str
+    versions: list[ModelVersionSummary]

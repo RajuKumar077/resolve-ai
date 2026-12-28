@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, formatIntent, percent, type AssistResponse, type Decision, type ModelInfo } from "./api";
+import { api, formatIntent, percent, type AssistResponse, type Decision, type ModelInfo, type ModelRegistry } from "./api";
 import { DraftPanel, StreamingDraftPanel } from "./components/DraftPanel";
 import { InsightsPage } from "./pages/InsightsPage";
 import { ReviewQueuePage } from "./pages/ReviewQueuePage";
@@ -36,6 +36,20 @@ function pageFromHash(): Page {
   return hash === "review" || hash === "insights" ? hash : "home";
 }
 
+function formatModelVersion(version: string | null | undefined) {
+  if (!version) return "Not loaded";
+  const timestamp = Date.parse(version);
+  if (version.includes("T") && Number.isFinite(timestamp)) {
+    return new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(timestamp));
+  }
+  return version;
+}
+
 const DECISIONS: Record<Decision, { label: string; className: string; Icon: typeof ShieldCheck }> = {
   accepted: { label: "Auto-accepted", className: "accepted", Icon: ShieldCheck },
   needs_review: { label: "Needs review", className: "needs-review", Icon: ShieldAlert },
@@ -52,9 +66,12 @@ function App() {
   const [streamingDraft, setStreamingDraft] = useState("");
   const [error, setError] = useState("");
   const [modelInfo, setModelInfo] = useState<ModelInfo | null>(null);
+  const [modelRegistry, setModelRegistry] = useState<ModelRegistry | null>(null);
+  const activeVersion = modelRegistry?.active_version ?? modelInfo?.trained_at ?? modelInfo?.model_name;
 
   useEffect(() => {
     api.modelInfo().then(setModelInfo).catch(() => setModelInfo(null));
+    api.modelRegistry().then(setModelRegistry).catch(() => setModelRegistry(null));
   }, []);
 
   useEffect(() => {
@@ -144,7 +161,12 @@ function App() {
           <section className="stats-grid" aria-label="Model overview">
             <article className="stat-card">
               <div className="stat-top"><span className="stat-icon lavender"><Bot size={17} /></span><span className="stat-caption">INTENT MODEL</span></div>
-              <div className="stat-value model-version">Hybrid intent model</div><div className="stat-label">Character TF-IDF + sentence embeddings</div>
+              <div className="stat-value model-version" title={activeVersion ?? "Not loaded"}>
+                {formatModelVersion(activeVersion)}
+              </div>
+              <div className="stat-label">
+                {modelRegistry?.active_stage === "production" ? "Registry · production" : "Currently loaded model"}
+              </div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span className="stat-icon green"><ShieldCheck size={17} /></span><span className="stat-caption">CONFIDENCE POLICY</span></div>

@@ -8,6 +8,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
+from app.api.admin import router as admin_router
 from app.api.copilot import router as copilot_router
 from app.api.prediction import router as prediction_router
 from app.core.config import get_settings
@@ -81,3 +82,4 @@ def health_check():
 
 app.include_router(prediction_router)
 app.include_router(copilot_router)
+app.include_router(admin_router)

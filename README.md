@@ -8,9 +8,9 @@
 > |---|---|
 > | Code written | Phases 0–4 (all planned phases) |
 > | Verified on real data | The promoted MPNet model with confidence-adjusted OOD scoring met all four current Bitext/Banking77 evaluation targets. See `docs/MODEL_CARD.md`; independent customer data is still needed. |
-> | Verified with stubs | 82 backend tests pass, 0 skipped. Frontend type-checks, builds, and lints. |
-> | Not yet run | Full-stack Docker images/compose, CI workflow, OpenTelemetry, non-dry-run model promotion |
-> | Next action | Add an admin model registry endpoint and show the active version in the UI. Human draft ratings remain deferred. See [What's left](#whats-left). |
+> | Verified with stubs | 85 backend tests pass, 0 skipped. Frontend type-checks, builds, and lints. |
+> | Not yet run | CI workflow, OpenTelemetry, non-dry-run model promotion, Docker Ollama model inference |
+> | Next action | Free Docker storage and pull the configured Ollama model before testing Compose draft generation. Human draft ratings remain deferred. See [What's left](#whats-left). |
 >
 > No paid API or token is required. The default LLM is a local Ollama model. API-key fields exist as `__REPLACE...` placeholders for optional hosted LLMs and for production auth.
 
@@ -82,8 +82,8 @@ Legend: ✅ verified · 🧪 unit-tested with stubs only · 📝 written, not ex
 | **0 · Foundation** | Reproducible training, dataset download, config, startup model loading, pytest | 🧪 / 📝 | Raw Bitext and Banking77 files passed schema checks; real-data preprocessing, training, evaluation, and startup with the promoted model ran. Dataset downloader was not rerun because raw files were already present. |
 | **1 · Trust** | Temperature calibration, out-of-scope detector, data-driven thresholds, 3-way decision, `evaluate.py`, model card, hand-written eval set | ✅ | The promoted MPNet model with confidence-adjusted OOD scoring met all four evaluation targets on Bitext/Banking77 test splits. Hand-written intent labels match model classes. The test splits were used during experimentation; independent customer data is still needed. See `docs/MODEL_CARD.md`. |
 | **2 · Copilot** | LLM clients (Ollama, OpenAI-compatible), retrieval (in-memory, pgvector), prompt + citation guardrails, PII redaction, `/assist`, `/assist/stream` | 🧪 / 📝 | Copilot flow and guardrail branches tested with stubs. Local Ollama requests returned drafts; a 30-case sample and AI-judge report are available, with human draft review still open. Postgres/pgvector 0.8.5 was started locally, migration `0001` applied, 5,400 answers indexed, and `/assist` returned four sources from the pgvector store. |
-| **3 · Learning loop** | SQLAlchemy models, Alembic migration, review queue, feedback, insights, `retrain.py` with promotion gate, MLflow hook, model hot-reload | 🧪 / 📝 | assist → queue → feedback → insights tested end to end on SQLite. Migration upgrade/downgrade verified on SQLite. A dry-run candidate trained and evaluated with one isolated SQLite feedback correction; it was logged as a candidate and not promoted. Postgres/pgvector was exercised by `/assist`. MLflow 3.19.0 ran locally and recorded a finished dry-run with parameters and evaluation metrics. Non-dry-run promotion and model hot-reload remain unverified. |
-| **4 · Production** | API-key auth, rate limiting, structlog, Prometheus metrics, OpenTelemetry, PSI drift, Dockerfiles, docker compose, GitHub Actions CI | 🧪 / 📝 | Auth tested. YAML files parse. **No Docker image built, compose never started, CI never run, drift never run on real traffic.** |
+| **3 · Learning loop** | SQLAlchemy models, Alembic migration, review queue, feedback, insights, `retrain.py` with promotion gate, MLflow hook, model registry, model hot-reload | 🧪 / 📝 | assist → queue → feedback → insights tested end to end on SQLite. Migration upgrade/downgrade verified on SQLite. Dry-run candidates trained and evaluated in isolated SQLite databases; no production model was promoted. Postgres/pgvector was exercised by `/assist`. MLflow 3.19.0 recorded a finished dry-run. The model registry API is covered by SQLite stub tests, and a live API run returned the loaded model version; the UI builds and shows it. A production stage transition and model hot-reload remain unverified. |
+| **4 · Production** | API-key auth, rate limiting, structlog, Prometheus metrics, OpenTelemetry, PSI drift, Dockerfiles, docker compose, GitHub Actions CI | 🧪 / 📝 | Backend and web images built. Base Compose stack is up; Postgres is healthy, API health is healthy with the model loaded, and a prediction through the web proxy returned `cancel_order`. The Ollama container has no model yet, so Compose draft generation is unverified. CI and drift on real traffic have not run. |
 | **Frontend** | Analyzer with draft panel and citations, review queue page, insights charts, API-key header | ✅ | `tsc`, `vite build`, and `eslint` pass. The analyzer streamed a live Ollama draft token by token; review queue, insights, and approve/edit/reject actions were manually checked by the user against the live backend. |
 | **5 · Agent (optional)** | LangGraph agent with tools and human approval | ⬜ | Not started by design. Only after Phase 3 shows the model is trustworthy. |
 
@@ -98,7 +98,7 @@ Work top to bottom. Each item lists how to know it is done.
 - [x] **Train on real data.** Bitext/Banking77 training and evaluation completed; all four targets are met in `docs/MODEL_CARD.md`.
   `python -m app.download_datasets && python -m app.prepare_datasets && python -m app.experiments.classification.train_hybrid && python -m app.experiments.evaluate`
 - [x] **Verify hand-written intent labels.** `evaluate` reported no unknown labels for the trained candidates.
-- [x] **Full test suite with model present.** `pytest` passed: 82 passed, 0 skipped, using the promoted model and stubbed draft-evaluation tests.
+- [x] **Full test suite with model present.** `pytest` passed: 85 passed, 0 skipped, using the promoted model and stubbed draft-evaluation and registry tests.
 - [x] **Investigate target misses.** Initial centroid-only candidates missed targets. A confidence-adjusted OOD score was calibrated on validation data without weakening targets; the final evaluation met all four metrics. The previous model is retained under the ignored model archive.
 
 ### P1 — Make the copilot real
@@ -114,12 +114,13 @@ Work top to bottom. Each item lists how to know it is done.
 - [x] **Postgres + pgvector.** Started the local `pgvector/pgvector:pg16` service, applied Alembic revision `0001`, indexed 5,400 knowledge answers, and verified `/api/v1/assist` returned four `cancel_order` sources from pgvector.
 - [x] **Run `retrain.py` once (dry run).** Used one isolated SQLite feedback correction with the Bitext/Banking77 data, trained and evaluated a candidate, and confirmed the DB recorded stage `candidate` and the log said `Not promoted: dry run`. Fixed the exporter to include `banking77_validation.csv`, which training requires. Candidate artifacts and scratch DB stayed outside production model storage; no live review feedback was used.
 - [x] **MLflow.** Started the Compose MLflow service at `http://127.0.0.1:5000` (localhost-only), installed the optional client with `pip install mlflow`, and ran `retrain.py --dry-run` with `RESOLVEAI_MLFLOW_TRACKING_URI=http://127.0.0.1:5000`. The run finished and its params/metrics were confirmed through the MLflow API. This verification used an isolated temporary SQLite database with zero feedback corrections and did not promote a model. On Windows, set `PYTHONIOENCODING=utf-8` so MLflow can print its run link.
-- [ ] **Model registry stages.** `model_versions` is written by `retrain.py` but nothing reads it yet. Add `GET /api/v1/admin/models` and show the active version in the UI.
+- [x] **Model registry stages.** Added API-key-protected `GET /api/v1/admin/models`, returning registered versions and the loaded model fallback without exposing artifact paths. The overview card shows the active version and registry stage. Two stub-backed SQLite API tests pass; a live API smoke check returned the saved model's trained timestamp. Frontend type-check, lint, and build pass. No production version row or promotion transition was present in the smoke database.
 
 ### P3 — Production readiness
 
-- [ ] **Build images.** `docker build ./backend` and `docker build ./frontend`. The backend image installs CPU-only PyTorch via the PyTorch index; behind a corporate proxy set `PIP_INDEX_URL` / `NPM_REGISTRY` build args.
-- [ ] **Bring up the stack.** `cp .env.example .env`, replace placeholders, `docker compose up -d --build`. **Done when** `http://localhost:8080` works and `/health` reports `healthy`.
+- [x] **Build images.** `docker compose build api web` built both images; the backend installed CPU-only PyTorch from the configured PyTorch index.
+- [x] **Bring up the stack.** `docker compose up -d --build` started API, web, Postgres, and Ollama. Web/API/Postgres are bound to localhost; Ollama stays on the Docker network because the host already uses port `11434`. Postgres is healthy, `http://127.0.0.1:8000/health` reports `healthy`, `http://127.0.0.1:8080/` returns 200, and a prediction through the web proxy returned `cancel_order`. The Ollama container has no model. The configured `llama3.2:3b` was not pulled because the system drive reported 0 GB free.
+- [ ] **Load the Compose Ollama model.** After freeing Docker storage, run `docker compose exec ollama ollama pull llama3.2:3b`; **done when** `docker compose exec ollama ollama list` shows the model and `/api/v1/assist` returns a draft through the Compose stack.
 - [ ] **CI.** Push to GitHub and confirm `.github/workflows/ci.yml` passes. The `model-eval-gate` job needs network access to Hugging Face.
 - [ ] **Observability.** `docker compose --profile observability up -d`. Prometheus scrapes `/metrics`; **no Grafana dashboard JSON exists yet** — create one for decision mix, confidence histogram, draft status, latency.
 - [ ] **Drift.** `python -m app.monitoring.drift --days 7` after real traffic exists. Schedule it (cron/CI) and alert on exit code 2.
@@ -232,6 +233,7 @@ Interactive docs at `/docs` when the server runs. All `/api/v1/*` routes require
 | GET | `/health` | 0 | `healthy` when the model is loaded, `degraded` otherwise |
 | GET | `/metrics` | 4 | Prometheus metrics |
 | GET | `/api/v1/model` | 1 | Model name, thresholds, validation metrics |
+| GET | `/api/v1/admin/models` | 3 | Registered model versions and the active version |
 | POST | `/api/v1/predict` | 0–1 | Intent + `accepted` / `needs_review` / `out_of_scope` |
 | POST | `/api/v1/assist` | 2 | Prediction + cited draft reply + sources; saves the ticket unless `"save": false` |
 | POST | `/api/v1/assist/stream` | 2 | Same as `/assist` over SSE: `prediction`, `token`…, `done` |
@@ -327,7 +329,7 @@ Frontend (`frontend/`): `npm run dev`, `npm run build`, `npx eslint src`.
 
 - `pytest` runs **without** a trained model, network, LLM, or database server. `tests/conftest.py` sets a temporary SQLite database, disables rate limiting and auth, sets `LLM_PROVIDER=none`, and provides `StubIntentService`.
 - Tests marked `requires_model` skip automatically until `app/models/saved/` exists.
-- Current result: **82 passed, 0 skipped**.
+- Current result: **85 passed, 0 skipped**.
 
 | File | Covers |
 |---|---|
@@ -338,6 +340,7 @@ Frontend (`frontend/`): `npm run dev`, `npm run build`, `npx eslint src`.
 | `test_ml.py` | Calibration, ECE, centroids, threshold selection |
 | `test_evaluate.py` | Report metrics, target gate, model card rendering |
 | `test_evaluate_drafts.py` | Draft judge parsing, scoring, and report summary (stubbed) |
+| `test_model_registry.py` | Model-version listing and active-version fallback with SQLite |
 | `test_copilot.py` | PII, citations, placeholders, retriever, every draft guardrail, SSE events, assist → queue → feedback → insights, auth |
 
 **Not covered by any test:** real LLM HTTP calls (`ollama.py`, `openai_compat.py` request/stream parsing), `pgvector_store.py`, `retrain.py`, `drift.main()`, `index_knowledge.py`, tracing, Docker, compose, CI.

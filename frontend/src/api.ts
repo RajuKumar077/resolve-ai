@@ -18,9 +18,25 @@ export type PredictionResponse = {
 
 export type ModelInfo = {
   model_name: string;
+  trained_at: string | null;
   acceptance_threshold: number;
   ood_threshold: number | null;
   metrics: Record<string, number>;
+};
+
+export type ModelVersionSummary = {
+  version: string;
+  stage: "candidate" | "production" | "archived";
+  metrics: Record<string, number>;
+  created_at: string;
+  active: boolean;
+};
+
+export type ModelRegistry = {
+  active_version: string;
+  active_stage: "production" | "loaded";
+  model_name: string;
+  versions: ModelVersionSummary[];
 };
 
 export type Source = { id: number; intent: string; instruction: string; response: string; score: number };
@@ -183,6 +199,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   modelInfo: () => request<ModelInfo>("/api/v1/model"),
+  modelRegistry: () => request<ModelRegistry>("/api/v1/admin/models"),
   assist: (message: string) => request<AssistResponse>("/api/v1/assist", { method: "POST", body: JSON.stringify({ message }) }),
   assistStream,
   reviewQueue: () => request<ReviewItem[]>("/api/v1/review-queue"),
