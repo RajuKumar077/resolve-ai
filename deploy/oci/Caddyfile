@@ -1,0 +1,17 @@
+{$RESOLVEAI_DOMAIN} {
+	encode zstd gzip
+	basic_auth {
+		{$RESOLVEAI_ACCESS_USER} {$RESOLVEAI_ACCESS_PASSWORD_HASH}
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			header_up X-API-Key {$RESOLVEAI_API_KEYS}
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}

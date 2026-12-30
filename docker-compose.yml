@@ -4,6 +4,7 @@
 #   docker compose up -d --build    # api, web, postgres(pgvector), ollama
 #   docker compose --profile observability up -d   # + prometheus, grafana
 #   docker compose --profile mlops up -d           # + mlflow
+#   docker compose -f docker-compose.yml -f deploy/oci/docker-compose.yml --profile public up -d --build
 #
 # Before first start, train the model on the host so backend/app/models/saved/ exists
 # (see README "Quick start"), then pull an LLM:  docker compose exec ollama ollama pull llama3.1:8b
@@ -89,8 +90,37 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
 
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["public"]
+    restart: unless-stopped
+    environment:
+      RESOLVEAI_DOMAIN: ${RESOLVEAI_DOMAIN:-}
+      RESOLVEAI_ACCESS_USER: ${RESOLVEAI_ACCESS_USER:-}
+      RESOLVEAI_ACCESS_PASSWORD: ${RESOLVEAI_ACCESS_PASSWORD:-}
+      RESOLVEAI_API_KEYS: ${RESOLVEAI_API_KEYS:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command: >-
+      test -n "$$RESOLVEAI_DOMAIN" -a -n "$$RESOLVEAI_ACCESS_USER" -a -n "$$RESOLVEAI_ACCESS_PASSWORD" -a -n "$$RESOLVEAI_API_KEYS" || { echo 'Set RESOLVEAI_DOMAIN, RESOLVEAI_ACCESS_USER, RESOLVEAI_ACCESS_PASSWORD, and RESOLVEAI_API_KEYS.' >&2; exit 1; };
+      case "$$RESOLVEAI_DOMAIN $$RESOLVEAI_ACCESS_PASSWORD $$RESOLVEAI_API_KEYS" in *__REPLACE*) echo 'Replace every deployment placeholder in .env.' >&2; exit 1;; esac;
+      export RESOLVEAI_ACCESS_PASSWORD_HASH="$$(caddy hash-password --plaintext "$$RESOLVEAI_ACCESS_PASSWORD")";
+      exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./deploy/oci/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    depends_on:
+      - api
+      - web
+
 volumes:
   pgdata:
   ollama:
   hfcache:
   mlflow:
+  caddy_data:
+  caddy_config:
